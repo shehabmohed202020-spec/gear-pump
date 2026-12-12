@@ -1,0 +1,203 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>External Gear Pump Simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚙️</text></svg>">
+<style>
+:root{color-scheme:dark;--bg:#0a0f15;--pn:#101821;--ln:#1f2d3c;--tx:#cfe0f0;--mu:#7f93a8;--ac:#ffb020;--cy:#35c4e8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#root{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--ln);background:var(--pn)}
+header h1{font-size:15px;margin:0;letter-spacing:.04em;text-transform:uppercase}header small{color:var(--mu)}
+.st{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:12px}.dot{width:9px;height:9px;border-radius:50%;background:#35455a}.dot.on{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.dot.rl{background:var(--ac)}.dot.cv{background:#ff5a4a}
+main{flex:1;min-height:0;display:grid;grid-template-columns:290px 1fr 350px;gap:1px;background:var(--ln)}
+aside,.dash{background:var(--pn);overflow:auto;padding:14px}
+.vp{position:relative;background:var(--bg);min-height:360px}.vp canvas{display:block;width:100%;height:100%}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--mu);margin:16px 0 8px}h2:first-child{margin-top:0}
+.sl{display:block;margin-bottom:11px}.sh{display:flex;justify-content:space-between;margin-bottom:3px}.sh b{color:var(--ac);font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--ac)}
+button{background:#162231;color:var(--tx);border:1px solid var(--ln);border-radius:6px;padding:7px 10px;font:inherit;cursor:pointer}button:hover{border-color:var(--cy)}button.on{background:#2a2110;border-color:var(--ac);color:var(--ac)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.row button{flex:1;min-width:60px}
+.big{width:100%;padding:12px;font-size:14px;font-weight:700;letter-spacing:.06em}.big.go{background:#12301f;border-color:#3ddc84;color:#3ddc84}.big.stop{background:#33150f;border-color:#ff5a4a;color:#ff5a4a}
+.vb{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 24px)}.vb button{background:#101821cc;backdrop-filter:blur(6px)}
+.lb{position:absolute;pointer-events:none;transform:translate(-50%,-50%);font-size:11px;letter-spacing:.1em;padding:3px 8px;border-radius:4px;background:#0a0f15cc;border:1px solid}
+.hint{position:absolute;left:12px;bottom:10px;color:var(--mu);font-size:11px}
+.gs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g{text-align:center}.g span{font-size:11px;color:var(--mu)}
+.trk,.val{fill:none;stroke-width:8;stroke-linecap:round}.trk{stroke:#1d2a39}.gv{fill:var(--tx);font-size:19px;font-weight:700;text-anchor:middle}.gu{fill:var(--mu);font-size:8px;text-anchor:middle}
+.ch{margin-bottom:8px;border:1px solid var(--ln);border-radius:6px;padding:6px 8px;background:#0c131b}.ct{display:flex;justify-content:space-between;font-size:11px;color:var(--mu)}.ch canvas{width:100%;height:56px;display:block}
+table{width:100%;border-collapse:collapse}td{padding:3px 0;border-bottom:1px solid var(--ln)}td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--ac)}
+.info{border:1px solid var(--ln);border-radius:6px;padding:9px;background:#0c131b;color:var(--mu)}.info b{color:var(--tx)}
+.warn{color:#ff8a7a;margin-top:6px}
+@media(max-width:1050px){#root{height:auto}main{display:flex;flex-direction:column}.vp{height:62vh;order:-1}}
+</style></head><body><div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const {useState,useEffect,useRef}=React,h=React.createElement,PI=Math.PI;
+/* ---------- Pump physics (external spur-gear pump) ---------- */
+const M=3,Z=12,BW=20;                                // module mm, teeth, face width mm
+const VG=2*PI*M*M*Z*BW/1000;                         // geometric displacement, cc/rev (=13.57)
+const OIL={22:[.019,.032],46:[.040,.036],68:[.060,.038],100:[.090,.040]}; // mu@40C Pa.s, beta 1/K
+const mu=(g,T)=>OIL[g][0]*Math.exp(-OIL[g][1]*(T-40));
+const K=3.2e-4,CV=3.16;                              // slip coeff (L/min*Pa.s/bar), orifice coeff (L/min/sqrt(bar))
+const P={run:false,rpm:1500,open:.6,relief:180,grade:46,ex:0,sec:false,depth:0,slo:1/60,auto:false};
+const S={rpm:0,flow:0,p:0,T:25,mu:.07,slip:0,qth:0,qb:0,tq:0,pin:0,phyd:0,ev:0,em:0,cav:0,th:0};
+const H={rpm:[],flow:[],p:[],T:[]};
+function step(dt){
+  const run=P.run?P.rpm:0;S.rpm+=(run-S.rpm)*(1-Math.exp(-dt*2));if(!P.run&&S.rpm<3)S.rpm=0;
+  const m=mu(P.grade,S.T);S.mu=m;
+  S.cav=Math.max(0,Math.min(1,(m*S.rpm-200)/250));          // thick oil starves the inlet
+  const q0=VG*S.rpm/1000,qth=q0*(1-.5*S.cav),a=Math.max(.02,P.open),Pr=P.relief;
+  const Qd=p=>Math.max(0,qth-K*p/m),f=p=>Qd(p)-CV*a*Math.sqrt(p);
+  let p=0,qo=0,qb=0;
+  if(qth>0){if(f(Pr)>0){p=Pr;qo=CV*a*Math.sqrt(Pr);qb=f(Pr)}else{let lo=0,hi=Pr;for(let i=0;i<30;i++){const mid=(lo+hi)/2;f(mid)>0?lo=mid:hi=mid}p=lo;qo=CV*a*Math.sqrt(p)}}
+  const k=1-Math.exp(-dt*6);S.p+=(p-S.p)*k;S.flow+=(qo-S.flow)*k;S.qb+=(qb-S.qb)*k;
+  S.qth=q0;S.slip=Math.max(0,q0-Qd(S.p));S.ev=q0>0?Qd(S.p)/q0:0;
+  const Th=S.p*VG/(20*PI),Tf=S.rpm>1?.25+3*m*S.rpm/1000:0,w=S.rpm*2*PI/60;
+  S.tq=Th+Tf;S.em=S.tq>0?Th/S.tq:0;S.pin=S.tq*w;S.phyd=S.p*1e5*S.flow/60000;
+  const loss=Math.max(0,S.pin-S.phyd);                       // all lost power ends up as oil heat
+  S.T=Math.max(25,Math.min(125,S.T+(loss-35*(S.T-25))/7000*20*dt));
+  S.th+=w*P.slo*dt;
+}
+/* ---------- 3D scene ---------- */
+function initScene(box,cb){
+  const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));box.appendChild(R.domElement);
+  const plane=new THREE.Plane(new THREE.Vector3(0,0,-1),0);
+  const sc=new THREE.Scene();sc.background=new THREE.Color(0x0a0f15);sc.fog=new THREE.Fog(0x0a0f15,28,70);
+  const cam=new THREE.PerspectiveCamera(38,1,.1,100);cam.position.set(7,5.5,14);
+  const oc=new THREE.OrbitControls(cam,R.domElement);oc.enableDamping=true;oc.enablePan=false;oc.minDistance=5;oc.maxDistance=45;oc.autoRotateSpeed=1.6;
+  sc.add(new THREE.HemisphereLight(0xb8d0ff,0x141c26,.95));
+  const d1=new THREE.DirectionalLight(0xffffff,1.1);d1.position.set(6,9,10);sc.add(d1);
+  const d2=new THREE.DirectionalLight(0x58a6ff,.6);d2.position.set(-8,-3,-6);sc.add(d2);
+  const grid=new THREE.GridHelper(50,50,0x1c2a3a,0x121b26);grid.position.y=-4.8;sc.add(grid);
+  const glass=(c,o)=>new THREE.MeshPhysicalMaterial({color:c,transparent:true,opacity:o,roughness:.15,metalness:.1,side:THREE.DoubleSide,depthWrite:false});
+  const steel=c=>new THREE.MeshStandardMaterial({color:c,metalness:.55,roughness:.42,side:THREE.DoubleSide});
+  const edge=m=>m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry,25),new THREE.LineBasicMaterial({color:0x3aa7d6,transparent:true,opacity:.35})));
+  const rr=(w,hh,r)=>{const s=new THREE.Shape(),x=w/2,y=hh/2;s.moveTo(-x+r,-y);s.lineTo(x-r,-y);s.absarc(x-r,-y+r,r,-PI/2,0);s.lineTo(x,y-r);s.absarc(x-r,y-r,r,0,PI/2);s.lineTo(-x+r,y);s.absarc(-x+r,y-r,r,PI/2,PI);s.lineTo(-x,-y+r);s.absarc(-x+r,-y+r,r,PI,1.5*PI);return s};
+  const parts={},reg=(id,obj,base,off)=>{const W=new THREE.Group();W.add(obj);W.position.set(...base);sc.add(W);const mats=[];W.traverse(o=>{if(o.isMesh){o.userData.part=id;mats.push(o.material)}});parts[id]={g:W,base,off,mats}};
+  const C=1.8,RB=2.15,al=Math.acos(C/RB);
+  // body: figure-eight bore sized to the gear tips (R = 2.15 vs 2.10 tip radius)
+  const bore=new THREE.Path();bore.absarc(-C,0,RB,al,2*PI-al,false);bore.absarc(C,0,RB,PI+al,3*PI-al,false);
+  const body=new THREE.Group(),bs=rr(9.2,5.8,.9);bs.holes=[bore];
+  const bm=new THREE.Mesh(new THREE.ExtrudeGeometry(bs,{depth:2,bevelEnabled:false,curveSegments:40}),glass(0x4f86b0,.2));bm.geometry.translate(0,0,-1);edge(bm);body.add(bm);
+  [1,-1].forEach(sg=>{
+    const col=sg>0?0x4fb3ff:0xff8a3a;
+    const boss=new THREE.Mesh(new THREE.CylinderGeometry(1.05,1.05,1.7,32),glass(0x4f86b0,.2));boss.position.y=sg*2.85;edge(boss);body.add(boss);
+    const tube=new THREE.Mesh(new THREE.CylinderGeometry(.7,.7,2.7,28,1,true),glass(col,.3));tube.position.y=sg*2.5;body.add(tube);
+    const fl=new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.15,.25,32),steel(sg>0?0x3d6a8f:0x8f5a3d));fl.position.y=sg*3.85;body.add(fl);});
+  reg('body',body,[0,0,0],[0,0,-1.2]);
+  const cover=(z0)=>{const s=rr(9.2,5.8,.9);[-C,C].forEach(x=>{const p=new THREE.Path();p.absarc(x,0,.62,0,2*PI,true);s.holes.push(p)});
+    const m=new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:.8,bevelEnabled:false,curveSegments:32}),glass(0x6e8aa6,.38));m.geometry.translate(0,0,z0);edge(m);const g=new THREE.Group();g.add(m);return g};
+  reg('back',cover(-1.8),[0,0,0],[0,0,-3]);reg('front',cover(1),[0,0,0],[0,0,5.2]);
+  const bolts=new THREE.Group();[[4.1,1.6],[-4.1,1.6],[4.1,-1.6],[-4.1,-1.6],[2.5,2.55],[-2.5,2.55],[2.5,-2.55],[-2.5,-2.55]].forEach(([x,y])=>{
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(.16,.16,4.4,12).rotateX(PI/2),steel(0x9aa7b5));const hd=new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,.25,6).rotateX(PI/2),steel(0x9aa7b5));hd.position.z=2.2;b.add(hd);b.position.set(x,y,0);bolts.add(b)});
+  reg('bolts',bolts,[0,0,0],[0,0,8]);
+  const shape=()=>{const s=new THREE.Shape(),pr=[[1.425,.2],[1.55,.165],[1.8,.131],[2,.095],[2.1,.07]],bl=.012,P2=2*PI/Z,pt=[];
+    for(let k=0;k<Z;k++){const a=k*P2;pr.forEach(([r,w])=>pt.push([r,a-(w-bl)]));pt.push([2.1,a]);for(let i=4;i>=0;i--)pt.push([pr[i][0],a+pr[i][1]-bl]);pt.push([1.425,a+P2/2])}
+    pt.forEach(([r,t],i)=>i?s.lineTo(r*Math.cos(t),r*Math.sin(t)):s.moveTo(r*Math.cos(t),r*Math.sin(t)));return s};
+  const gear=(col,len,zc)=>{const g=new THREE.Group(),m=new THREE.Mesh(new THREE.ExtrudeGeometry(shape(),{depth:1.96,bevelEnabled:false}),steel(col));m.geometry.translate(0,0,-.98);g.add(m);
+    const sh=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,len,28).rotateX(PI/2),steel(0xb4bfcc));sh.position.z=zc;g.add(sh);return g};
+  const g1=gear(0x9fb4c9,5.4,.9),g2=gear(0x7f93a8,3.6,0);
+  reg('drive',g1,[-C,0,0],[-1.3,0,2.6]);reg('idler',g2,[C,0,0],[1.3,0,2.6]);
+  // oil particles: inlet stream, gap-carried oil (rotates with each gear), outlet stream
+  const NI=240,NG=2*Z*8,N=NI*2+NG,pos=new Float32Array(N*3),col=new Float32Array(N*3);
+  const pi=[...Array(N)].map((_,i)=>({u:Math.random(),tx:(Math.random()-.5)*1.1,sd:Math.random()<.5?-1:1,z:(Math.random()-.5)*1.8,r:1.62+Math.random()*.42,dj:(Math.random()-.5)*.2,gi:0,k:0}));
+  for(let i=0;i<NG;i++){const o=pi[NI*2+i];o.gi=Math.floor(i/(Z*8));o.k=Math.floor((i%(Z*8))/8)}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const pts=new THREE.Points(geo,new THREE.PointsMaterial({size:.1,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));pts.frustumCulled=false;sc.add(pts);
+  const ss=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
+  const AM=[1,.72,.2],tmp=[0,0,0];
+  const oil=(pr,hot)=>{tmp[0]=AM[0]+(1-AM[0])*hot;tmp[1]=AM[1]+(.28-AM[1])*hot;tmp[2]=AM[2]+(.1-AM[2])*hot;return tmp};
+  function particles(dt,ex){
+    const revs=S.rpm/60*P.slo,hot=Math.pow(Math.min(1,S.p/250),.7),vis=1-Math.min(1,ex*4),P2=2*PI/Z;
+    for(let i=0;i<N;i++){const o=pi[i];let x,y,z=o.z,f=1,c,hh=0;
+      if(i<NI){o.u=(o.u+dt*revs*1.6)%1;const s=ss(.5,1,o.u);x=o.tx*(1-s)+o.sd*1.5*s;y=3.8-1.75*o.u;c=oil(0,0)}
+      else if(i<NI*2){o.u=(o.u+dt*revs*1.6)%1;const s=ss(0,.5,o.u);x=o.sd*1.5*(1-s)+o.tx*s;y=-2-1.8*o.u;c=oil(0,hot)}
+      else{const L=o.gi==0,ph=(L?S.th:PI/Z-S.th)+(o.k+.5)*P2+o.dj,cs=Math.cos(ph),sn=Math.sin(ph),ph2=Math.atan2(sn,cs);
+        x=(L?-C:C)+o.r*cs;y=o.r*sn;f=ss(0,.3,L?-cs:cs);const pg=L?((ph2<0?ph2+2*PI:ph2)-PI/2)/PI:(PI/2-ph2)/PI;hh=Math.max(0,Math.min(1,pg))*hot;c=oil(0,hh)}
+      pos[i*3]=x;pos[i*3+1]=y;pos[i*3+2]=z;const e=f*vis;col[i*3]=c[0]*e;col[i*3+1]=c[1]*e;col[i*3+2]=c[2]*e}
+    geo.attributes.position.needsUpdate=geo.attributes.color.needsUpdate=true}
+  // picking, camera moves
+  const rc=new THREE.Raycaster(),ms=new THREE.Vector2();let d0=null,goal=null,sel=null,exS=0;
+  R.domElement.addEventListener('pointerdown',e=>d0=[e.clientX,e.clientY]);
+  R.domElement.addEventListener('pointerup',e=>{if(!d0||Math.hypot(e.clientX-d0[0],e.clientY-d0[1])>4)return;const b=R.domElement.getBoundingClientRect();
+    ms.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);rc.setFromCamera(ms,cam);
+    const hit=rc.intersectObjects(Object.values(parts).map(p=>p.g),true).find(i=>i.object.userData.part);sel=hit?hit.object.userData.part:null;cb.select(sel)});
+  oc.addEventListener('start',()=>goal=null);
+  const API={view(n){const d=cam.position.distanceTo(oc.target)||15,v={iso:[.45,.35,.82],front:[0,0,1],side:[1,0,0],top:[0,1,.001]}[n];goal=new THREE.Vector3(...v).normalize().multiplyScalar(d).add(oc.target)},
+    fit(d){goal=cam.position.clone().sub(oc.target).setLength(d).add(oc.target)},select(id){sel=id},cool(){S.T=25}};
+  const size=()=>{const w=box.clientWidth,hh=box.clientHeight;R.setSize(w,hh);cam.aspect=w/hh;cam.updateProjectionMatrix()};
+  const ro=new ResizeObserver(size);ro.observe(box);size();
+  const lS=document.getElementById('lbS'),lD=document.getElementById('lbD'),v3=new THREE.Vector3();
+  const lab=(el,y)=>{v3.set(0,y,0).project(cam);el.style.left=(v3.x*.5+.5)*box.clientWidth+'px';el.style.top=(-v3.y*.5+.5)*box.clientHeight+'px'};
+  let last=performance.now(),acc=0,raf;
+  (function loop(){raf=requestAnimationFrame(loop);const t=performance.now(),dt=Math.min(.05,(t-last)/1000);last=t;
+    step(dt);exS+=(P.ex-exS)*(1-Math.exp(-dt*5));
+    g1.rotation.z=S.th;g2.rotation.z=PI/Z-S.th;                 // mesh phase: tooth of one in the gap of the other
+    for(const id in parts){const p=parts[id];p.g.position.set(p.base[0]+p.off[0]*exS,p.base[1]+p.off[1]*exS,p.base[2]+p.off[2]*exS);
+      p.mats.forEach(m=>m.emissive&&m.emissive.setHex(id===sel?0x553300:0))}
+    plane.constant=P.depth;R.clippingPlanes=P.sec?[plane]:[];
+    particles(dt,exS);oc.target.z=2.4*exS;oc.autoRotate=P.auto;
+    if(goal){cam.position.lerp(goal,.1);if(cam.position.distanceTo(goal)<.05)goal=null}
+    oc.update();lab(lS,4.6);lab(lD,-4.6);
+    acc+=dt;if(acc>.2){acc=0;for(const k of ['rpm','flow','p','T']){H[k].push(S[k]);if(H[k].length>150)H[k].shift()}}
+    R.render(sc,cam)})();
+  return{API,dispose(){cancelAnimationFrame(raf);ro.disconnect();R.dispose();box.removeChild(R.domElement)}}}
+/* ---------- React dashboard ---------- */
+const INFO={body:['Pump body','Cast housing with a figure-eight bore. Tip clearance is only ~0.05 mm; this seals the tooth gaps while oil is carried round the outside. Suction (blue) on top, discharge (orange) below.'],
+ back:['Back cover','Closes the rear face and holds the shaft bearings. Axial clearance to the gear faces (~0.02 mm) is the second main slip path.'],
+ front:['Front cover','Carries the shaft seal and front bearings. Pressure here pushes the cover off the body, so the bolts carry the full load.'],
+ drive:['Drive gear and shaft','12 teeth, module 3 mm, 20 mm wide. Driven by the motor; it turns the idler through the mesh and carries oil in each tooth gap.'],
+ idler:['Idler gear and shaft','Identical gear, turned in the opposite sense. The mesh line is the seal that stops discharge oil returning to suction.'],
+ bolts:['Cover bolts','Eight bolts clamp covers to body and must resist the pressure force on the covers.']};
+const Sl=({k,label,min,max,step,unit,ui,set,fmt})=>h('label',{className:'sl'},h('div',{className:'sh'},h('span',null,label),h('b',null,(fmt?fmt(ui[k]):ui[k])+' '+unit)),h('input',{type:'range',min,max,step,value:ui[k],onChange:e=>set(k,+e.target.value)}));
+const Gauge=({v,min,max,label,unit,warn})=>{const f=Math.max(0,Math.min(1,(v-min)/(max-min)));
+  return h('div',{className:'g'},h('svg',{viewBox:'0 0 100 92'},h('circle',{cx:50,cy:50,r:40,transform:'rotate(135 50 50)',strokeDasharray:'188.5 400',className:'trk'}),
+    h('circle',{cx:50,cy:50,r:40,transform:'rotate(135 50 50)',strokeDasharray:188.5*f+' 400',className:'val',style:{stroke:f>warn?'#ff5a4a':'#ffb020'}}),
+    h('text',{x:50,y:54,className:'gv'},v.toFixed(label==='Flow'?1:0)),h('text',{x:50,y:67,className:'gu'},unit)),h('span',null,label))};
+const Chart=({k,min,max,color,label,unit})=>{const r=useRef(),d=H[k];useEffect(()=>{const c=r.current,g=c.getContext('2d'),W=c.width,Hh=c.height;g.clearRect(0,0,W,Hh);g.strokeStyle='#1b2836';g.lineWidth=1;
+  for(let i=1;i<4;i++){g.beginPath();g.moveTo(0,Hh*i/4);g.lineTo(W,Hh*i/4);g.stroke()}g.strokeStyle=color;g.lineWidth=2;g.beginPath();
+  d.forEach((v,i)=>{const x=i/149*W,y=Hh-(v-min)/(max-min)*Hh*.9-Hh*.05;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()});
+  return h('div',{className:'ch'},h('div',{className:'ct'},h('span',null,label+' · last 30 s'),h('b',{style:{color}},(d.length?d[d.length-1]:0).toFixed(1)+' '+unit)),h('canvas',{ref:r,width:300,height:56}))};
+function App(){
+  const [ui,setUi]=useState({...P}),[,tick]=useState(0),[selId,setSel]=useState(null),box=useRef(),sim=useRef();
+  const set=(k,v)=>{P[k]=v;setUi({...P});if(k==='ex'&&sim.current)sim.current.API.fit(15+v*11)};
+  useEffect(()=>{sim.current=initScene(box.current,{select:id=>{setSel(id)}});const iv=setInterval(()=>tick(t=>t+1),120);return()=>{clearInterval(iv);sim.current.dispose()}},[]);
+  const pick=id=>{setSel(id);sim.current&&sim.current.API.select(id)};
+  const stt=S.cav>.15?'cv':S.qb>.1?'rl':S.rpm>5?'on':'',stx={cv:'Cavitation risk: oil too thick',rl:'Relief valve open',on:'Running','':'Stopped'}[stt];
+  const info=selId?INFO[selId]:null,V=sim.current&&sim.current.API;
+  return h('div',{id:'root',style:{display:'contents'}},
+   h('header',null,h('h1',null,'External Gear Pump Simulator'),h('small',null,'m = 3 mm · z = 12 · b = 20 mm · Vg = '+VG.toFixed(2)+' cc/rev'),h('div',{className:'st'},h('i',{className:'dot '+stt}),stx)),
+   h('main',null,
+    h('aside',null,h('h2',null,'Drive'),
+      h('button',{className:'big '+(ui.run?'stop':'go'),onClick:()=>set('run',!ui.run)},ui.run?'■  STOP PUMP':'▶  START PUMP'),h('div',{style:{height:12}}),
+      h(Sl,{k:'rpm',label:'Pump speed',min:300,max:3000,step:10,unit:'rpm',ui,set}),
+      h(Sl,{k:'open',label:'Flow demand (load valve)',min:.05,max:1,step:.01,unit:'%',ui,set,fmt:v=>Math.round(v*100)}),
+      h(Sl,{k:'relief',label:'Pressure (relief setting)',min:20,max:250,step:5,unit:'bar',ui,set}),
+      h('h2',null,'Oil (ISO VG grade)'),h('div',{className:'row'},[22,46,68,100].map(g=>h('button',{key:g,className:ui.grade===g?'on':'',onClick:()=>set('grade',g)},g))),
+      h('div',{className:'row'},h('button',{onClick:()=>V.cool()},'Cool oil to 25 °C')),
+      h('h2',null,'Animation'),h('div',{className:'row'},[[1/120,'1/120×'],[1/60,'1/60×'],[1/20,'1/20×']].map(([v,l])=>h('button',{key:l,className:ui.slo===v?'on':'',onClick:()=>set('slo',v)},l))),
+      h('p',{style:{color:'var(--mu)',margin:0}},'Real 1500 rpm is 25 rev/s, so the visual is slowed; the numbers are always real-time. Heat is accelerated 20×.'),
+      h('h2',null,'Exploded view'),h(Sl,{k:'ex',label:'Disassembly',min:0,max:1,step:.01,unit:'%',ui,set,fmt:v=>Math.round(v*100)}),
+      h('div',{className:'row'},h('button',{onClick:()=>set('ex',ui.ex>.5?0:1)},ui.ex>.5?'Assemble':'Explode')),
+      h('div',{className:'info'},info?[h('b',{key:1},info[0]),h('div',{key:2},info[1])]:'Click any part in the 3D view, or choose one:'),
+      h('div',{className:'row',style:{marginTop:8}},Object.keys(INFO).map(id=>h('button',{key:id,className:selId===id?'on':'',onClick:()=>pick(id)},INFO[id][0].split(' ')[0]+(id==='drive'||id==='idler'?'':' '+(INFO[id][0].split(' ')[1]||'')))))),
+    h('div',{className:'vp',ref:box},
+      h('div',{className:'vb'},['iso','front','side','top'].map(v=>h('button',{key:v,onClick:()=>V.view(v)},v[0].toUpperCase()+v.slice(1))),
+        h('button',{className:ui.sec?'on':'',onClick:()=>set('sec',!ui.sec)},'Section'),h('button',{className:ui.auto?'on':'',onClick:()=>set('auto',!ui.auto)},'Auto-rotate'),
+        ui.sec&&h('input',{type:'range',min:-1.3,max:1.9,step:.05,value:ui.depth,onChange:e=>set('depth',+e.target.value),title:'Section depth'})),
+      h('div',{id:'lbS',className:'lb',style:{color:'#4fb3ff',borderColor:'#4fb3ff'}},'SUCTION ↓ low pressure'),h('div',{id:'lbD',className:'lb',style:{color:'#ff8a3a',borderColor:'#ff8a3a'}},'DISCHARGE ↓ '+S.p.toFixed(0)+' bar'),
+      h('div',{className:'hint'},'Drag to orbit · scroll to zoom · click a part to inspect')),
+    h('div',{className:'dash'},h('h2',null,'Live gauges'),
+      h('div',{className:'gs'},h(Gauge,{v:S.rpm,min:0,max:3000,label:'Speed',unit:'rpm',warn:.9}),h(Gauge,{v:S.flow,min:0,max:45,label:'Flow',unit:'L/min',warn:.95}),
+        h(Gauge,{v:S.p,min:0,max:250,label:'Pressure',unit:'bar',warn:.85}),h(Gauge,{v:S.T,min:20,max:110,label:'Oil temp',unit:'°C',warn:.75})),
+      h('h2',null,'Trends'),h(Chart,{k:'rpm',min:0,max:3000,color:'#35c4e8',label:'Speed',unit:'rpm'}),h(Chart,{k:'flow',min:0,max:45,color:'#3ddc84',label:'Flow',unit:'L/min'}),
+      h(Chart,{k:'p',min:0,max:250,color:'#ffb020',label:'Pressure',unit:'bar'}),h(Chart,{k:'T',min:20,max:110,color:'#ff6a5a',label:'Temperature',unit:'°C'}),
+      h('h2',null,'Derived'),h('table',null,h('tbody',null,[
+        ['Theoretical flow',S.qth.toFixed(1)+' L/min'],['Delivered to load',S.flow.toFixed(1)+' L/min'],['Internal slip',S.slip.toFixed(2)+' L/min'],['Bypass over relief',S.qb.toFixed(1)+' L/min'],
+        ['Viscosity',(S.mu*1000).toFixed(0)+' cP'],['Shaft torque',S.tq.toFixed(1)+' N·m'],['Shaft power',(S.pin/1000).toFixed(2)+' kW'],['Hydraulic power',(S.phyd/1000).toFixed(2)+' kW'],
+        ['Volumetric eff.',(S.ev*100).toFixed(0)+' %'],['Mechanical eff.',(S.em*100).toFixed(0)+' %'],['Overall eff.',(S.ev*S.em*100).toFixed(0)+' %']].map(([a,b])=>h('tr',{key:a},h('td',null,a),h('td',null,b))))),
+      S.cav>.15&&h('div',{className:'warn'},'Cold, thick oil cannot fill the gaps at this speed. Flow drops; lower rpm or warm the oil.'),
+      S.qb>.1&&h('div',{className:'warn',style:{color:'var(--ac)'}},'Relief valve is dumping flow: all that power becomes heat.')))) }
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script></body></html>
